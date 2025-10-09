@@ -86,6 +86,11 @@ pub struct PartialSig {
     pub c3: BigInt,
 }
 
+pub struct OptimizedPartialSig {
+    pub c3: BigInt,
+    delta: BigInt,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Party2Private {
     x2: Scalar<Secp256k1>,
@@ -405,7 +410,7 @@ impl PartialSig {
         ephemeral_other_public_share: &Point<Secp256k1>, // R1=k1*g
         message: &BigInt,
     ) -> PartialSig {
-        let mut f = OpenOptions::new().append(true).open("exp_data").expect("cannot open file");
+        let mut f = OpenOptions::new().append(true).open("result/exp_data").expect("cannot open file");
 
         let q = Scalar::<Secp256k1>::group_order();
         //compute r = k2* R1
@@ -453,4 +458,84 @@ impl PartialSig {
             c3,
         }
     }
+
+    pub fn optimized_offline(
+        ek: &EncryptionKey,
+        encrypted_secret_share: &BigInt,
+        local_share: &Party2Private,
+        ephemeral_local_share: &EphEcKeyPair,
+        ephemeral_other_public_share: &Point<Secp256k1>,
+    ) -> OptimizedPartialSig {
+        let mut f = OpenOptions::new().append(true).open("result/exp_data").expect("cannot open file");
+
+        let q = Scalar::<Secp256k1>::group_order();
+        //compute r = k2* R1
+        let r = ephemeral_other_public_share * &ephemeral_local_share.secret_share;
+        let rx = r.x_coord().unwrap().mod_floor(q);
+
+        let rho = BigInt::sample_below(&q.pow(2));
+        let delta = BigInt::sample_below(&q).pow(2);
+
+        
+        let start_time = Instant::now();
+        // c1 = enc(rho*q + delta)
+        // let c1 = JoyeLibert::encrypt(ek, RawPlaintext::from(rho.clone() * q + delta.clone()));
+        // notation 상 s21
+        let c1: RawCiphertext<'_> = Paillier::encrypt(ek, RawPlaintext::from(rho.clone() * q + delta.clone()));
+        let end_time = Instant::now();
+        let elapsed_time = end_time.duration_since(start_time);
+        f.write_all(format!("paillier enc time: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+        let start_time = Instant::now();
+
+        // c2 = c_k^(k2_inv*r*x2 mod q)
+        // c_k = encrypted_secret_share
+        let rx2 = BigInt::mod_mul(&rx, &local_share.x2.to_bigint(), q);
+        let k2_inv = BigInt::mod_inv(&ephemeral_local_share.secret_share.to_bigint(), q).unwrap();
+        let c2_exp = BigInt::mod_mul(&k2_inv, &rx2, q);
+
+        let c2 = Paillier::mul(
+            ek,
+            RawCiphertext::from(encrypted_secret_share.clone()),
+            RawPlaintext::from(c2_exp),
+        );
+        let end_time = Instant::now();
+        let elapsed_time = end_time.duration_since(start_time);
+        f.write_all(format!("JoyeLibert mul time: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+
+        //c3:
+        let start_time = Instant::now();
+        let c3 = Paillier::add(ek, c2, c1).0.into_owned();
+        let end_time = Instant::now();
+        let elapsed_time = end_time.duration_since(start_time);
+        f.write_all(format!("JoyeLibert add time: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+        OptimizedPartialSig {
+            c3,
+            delta,
+        }
+    }
+
+    pub fn optimized_online(
+        ephemeral_local_share: &EphEcKeyPair,
+        opt_partial_sig: &OptimizedPartialSig,
+        message: &BigInt,
+    ) -> BigInt {
+        let mut hasher = Sha256::new();
+        hasher.update(message.to_bytes());
+        let result = hasher.finalize();
+        let hash_message = BigInt::from_bytes(&result);
+
+
+        let q = Scalar::<Secp256k1>::group_order();
+        let k2_inv = BigInt::mod_inv(&ephemeral_local_share.secret_share.to_bigint(), q).unwrap();
+        let s22 = BigInt::mod_mul(&k2_inv, &hash_message, q) - &opt_partial_sig.delta + q * q; //BigInt::pow(&q, 2);//q.pow(2);
+
+        // let s22 = BigInt::mod_mul(&k2_inv, message, q) - &opt_partial_sig.delta + q.clone(); //BigInt::pow(&q, 2);//q.pow(2);
+        // println!("s22 bit: {:?}", s22.bit_length());
+        // println!("q bit: {:?}", q.bit_length());
+        s22
+    }
+
 }

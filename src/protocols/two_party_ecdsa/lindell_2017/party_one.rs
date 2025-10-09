@@ -109,6 +109,17 @@ pub struct Signature {
     pub r: BigInt,
 }
 
+pub struct OptimizedSignature {
+    pub s22: BigInt,
+    pub s: BigInt,
+    pub r: BigInt,
+}
+
+pub struct PartialSig {
+    pub s21: BigInt,
+}
+
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Party1Private {
     x1: Scalar<Secp256k1>,
@@ -146,7 +157,9 @@ pub struct EphKeyGenFirstMsg {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct EphKeyGenSecondMsg {}
+pub struct EphKeyGenSecondMsg {
+    pub r: BigInt,
+}
 
 //****************** End: Party One structs ******************//
 
@@ -466,6 +479,7 @@ impl EphKeyGenFirstMsg {
 
 impl EphKeyGenSecondMsg {
     pub fn verify_commitments_and_dlog_proof(
+        ephemeral_local_share: &EphEcKeyPair,
         party_two_first_message: &Party2EphKeyGenFirstMessage,
         party_two_second_message: &Party2EphKeyGenSecondMessage,
     ) -> Result<EphKeyGenSecondMsg, ProofError> {
@@ -510,7 +524,42 @@ impl EphKeyGenSecondMsg {
             h2: party_two_second_message.comm_witness.c.clone(),
         };
         party_two_d_log_proof.verify(&delta)?;
-        Ok(EphKeyGenSecondMsg {})
+
+        let r = party_two_second_message.comm_witness.public_share.clone() * &ephemeral_local_share.secret_share;
+        let rx = r.x_coord().unwrap().modulus(&Scalar::<Secp256k1>::group_order());
+
+        Ok(EphKeyGenSecondMsg {
+            r: rx,
+        })
+    }
+}
+
+impl PartialSig {
+    pub fn optimized_offline(
+        party_one_private: &Party1Private,
+        partial_sig_c3: &BigInt,
+    ) -> PartialSig {
+        //compute r = k2* R1
+        let sigcom_start = Instant::now();
+        println!(">>>>>>p1 sig start: {:?}", sigcom_start);
+        
+        let start_time1 = Instant::now();
+        let s_tag = Paillier::decrypt(
+            &party_one_private.paillier_priv,
+            &RawCiphertext::from(partial_sig_c3),
+        ).0;
+        
+        let s21 = Scalar::<Secp256k1>::from(s_tag.as_ref()).to_bigint();
+        let end_time1 = Instant::now();
+        // println!(">>>>>>decrypt end: {:?}", end_time1);
+        let elapsed_time1 = end_time1.duration_since(start_time1);
+        println!("JL dec time: {:?}\n", elapsed_time1.as_micros());
+        // f.write_all(format!("JL dec time: {:?}\n", elapsed_time1.as_micros()).as_bytes()).expect("write failed");
+
+        PartialSig {
+            s21,
+        }
+        
     }
 }
 
@@ -531,7 +580,7 @@ impl Signature {
 
         let k1_inv = ephemeral_local_share.secret_share.invert().unwrap();
 
-        let mut f = OpenOptions::new().append(true).open("exp_data").expect("cannot open file");
+        let mut f = OpenOptions::new().append(true).open("result/exp_data").expect("cannot open file");
         let start_time = Instant::now();
 
         let s_tag = Paillier::decrypt(
@@ -562,6 +611,85 @@ impl Signature {
         );
 
         Signature { s, r: rx }
+    }
+
+    pub fn optimized_online(
+        party_one_second_message: &EphKeyGenSecondMsg,
+        party_one_private: &Party1Private,
+        s21: &BigInt,
+        s22: &BigInt,
+        ephemeral_local_share: &EphEcKeyPair,
+        ephemeral_other_public_share: &Point<Secp256k1>,
+    ) -> Signature {
+        //compute r = k2* R1
+        // let sigcom_start = Instant::now();
+        // println!(">>>>>>p1 sig start: {:?}", sigcom_start);
+        
+        let q = Scalar::<Secp256k1>::group_order();
+
+        // let k1_inv = ephemeral_local_share.secret_share.invert().unwrap();
+        let k1_inv = ephemeral_local_share.secret_share.invert().unwrap().to_bigint();
+        //let k1_inv = BigInt::mod_inv(&ephemeral_local_share.secret_share.to_bigint(), q).unwrap();
+        let s2: BigInt = s21.clone() + s22.clone(); //BigInt::mod_add(&s21, &s22, &q);
+        let s = BigInt::mod_mul(&k1_inv, &s2, &q);
+
+        // 여기도 오프라인으로 들어가야함
+        let rx = party_one_second_message.r.clone();
+
+        // // let mut f = OpenOptions::new().append(true).open("lin17_JL").expect("cannot open file");
+
+        // // let start_time = Instant::now();
+        // // // let mut dt = DecryptionTable::default();
+        // // // JoyeLibert::precom_table(&party_one_private.joyelivert_priv, &RawCiphertext::from(partial_sig_c3), &mut dt);
+        // // let end_time = Instant::now();
+        // // let elapsed_time = end_time.duration_since(start_time);
+        // // println!("JL table precom time: {:?}\n", elapsed_time.as_micros());
+        // // // f.write_all(format!("JL table precom time: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+        
+
+        // let start_time1 = Instant::now();
+        // let s_tag = JoyeLibert::decrypt2(
+        //     &party_one_private.joyelivert_priv,
+        //     &RawCiphertext::from(partial_sig_c3),
+        //     &party_one_private.joyelivert_dt,
+        //     start_time1,
+        // )
+        // .0;
+        // let end_time1 = Instant::now();
+        // // println!(">>>>>>decrypt end: {:?}", end_time1);
+        // let elapsed_time1 = end_time1.duration_since(start_time1);
+        // println!("JL dec time: {:?}\n", elapsed_time1.as_micros());
+        // // f.write_all(format!("JL dec time: {:?}\n", elapsed_time1.as_micros()).as_bytes()).expect("write failed");
+
+        
+        // // let p_size = party_one_private.joyelivert_priv.p.bit_length();
+        // // let q_size = party_one_private.joyelivert_priv.q.bit_length();
+        // // f.write_all(format!("p bit size: {:?}\n", p_size).as_bytes()).expect("write failed");
+        // // f.write_all(format!("q bit size: {:?}\n", q_size).as_bytes()).expect("write failed");
+
+        // let start_time1 = Instant::now();
+        // let s_tag_fe = Scalar::<Secp256k1>::from(s_tag.as_ref());
+        // let s_tag_tag = s_tag_fe * k1_inv;
+        // let s_tag_tag_bn = s_tag_tag.to_bigint();
+        
+        let s_final = cmp::min(
+            s.clone(),
+            Scalar::<Secp256k1>::group_order().clone() - s.clone(),
+        );
+        // let end_time1 = Instant::now();
+        // // println!(">>>>>>decrypt end: {:?}", end_time1);
+        // let elapsed_time1 = end_time1.duration_since(start_time1);
+        // println!("JL- p1 field com time: {:?}\n", elapsed_time1.as_micros());
+
+
+        let s = Signature { s: s_final, r: rx };
+        // let sigcom_end = Instant::now();
+        // println!(">>>>>>p1 sig end: {:?}", sigcom_end);
+        // println!(">>>>>>p1 sig: {:?}", s);
+        
+        s
+        
     }
 
     pub fn compute_with_recid(

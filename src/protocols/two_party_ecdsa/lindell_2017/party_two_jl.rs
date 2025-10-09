@@ -410,7 +410,7 @@ impl PartialSig {
         ephemeral_other_public_share: &Point<Secp256k1>,
         message: &BigInt,
     ) -> PartialSig {
-        let mut f = OpenOptions::new().append(true).open("exp_data").expect("cannot open file");
+        let mut f = OpenOptions::new().append(true).open("result/exp_data").expect("cannot open file");
 
         let q = Scalar::<Secp256k1>::group_order();
         //compute r = k2* R1
@@ -464,7 +464,7 @@ impl PartialSig {
         ephemeral_local_share: &EphEcKeyPair,
         ephemeral_other_public_share: &Point<Secp256k1>,
     ) -> OptimizedPartialSig {
-        let mut f = OpenOptions::new().append(true).open("exp_data").expect("cannot open file");
+        let mut f = OpenOptions::new().append(true).open("result/exp_data").expect("cannot open file");
 
         let q = Scalar::<Secp256k1>::group_order();
         //compute r = k2* R1
@@ -520,13 +520,19 @@ impl PartialSig {
         opt_partial_sig: &OptimizedPartialSig,
         message: &BigInt,
     ) -> BigInt {
+        let mut hasher = Sha256::new();
+        hasher.update(message.to_bytes());
+        let result = hasher.finalize();
+        let hash_message = BigInt::from_bytes(&result);
+
 
         let q = Scalar::<Secp256k1>::group_order();
         let k2_inv = BigInt::mod_inv(&ephemeral_local_share.secret_share.to_bigint(), q).unwrap();
-        let s22 = BigInt::mod_mul(&k2_inv, message, q) - &opt_partial_sig.delta + BigInt::pow(&q, 2);//q.pow(2);
+        let s22 = BigInt::mod_mul(&k2_inv, &hash_message, q) - &opt_partial_sig.delta + q * q; //BigInt::pow(&q, 2);//q.pow(2);
+
         // let s22 = BigInt::mod_mul(&k2_inv, message, q) - &opt_partial_sig.delta + q.clone(); //BigInt::pow(&q, 2);//q.pow(2);
-        println!("s22 bit: {:?}", s22.bit_length());
-        println!("q bit: {:?}", q.bit_length());
+        // println!("s22 bit: {:?}", s22.bit_length());
+        // println!("q bit: {:?}", q.bit_length());
         s22
     }
 }

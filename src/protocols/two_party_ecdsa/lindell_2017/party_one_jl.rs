@@ -25,6 +25,8 @@ use curv::cryptographic_primitives::hashing::{Digest, DigestExt};
 use curv::cryptographic_primitives::proofs::sigma_dlog::*;
 use curv::cryptographic_primitives::proofs::sigma_ec_ddh::*;
 use curv::cryptographic_primitives::proofs::ProofError;
+use curv::elliptic::curves::secp256_k1::Secp256k1Scalar;
+use curv::elliptic::curves::ECScalar;
 use curv::elliptic::curves::{secp256_k1::Secp256k1, Point, Scalar};
 use curv::BigInt;
 
@@ -166,7 +168,9 @@ pub struct EphKeyGenFirstMsg {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct EphKeyGenSecondMsg {}
+pub struct EphKeyGenSecondMsg {
+    pub r: BigInt,
+}
 
 //****************** End: Party One structs ******************//
 
@@ -418,7 +422,7 @@ impl JoyeLibertKeyPair {
         let mut dt = DecryptionTable::default();
         // info!("dt size {:?}", );
         // JoyeLibert::precom_table_with_size(&dk, &encrypted_share_, &mut dt, 17);
-        JoyeLibert::precom_table_with_str(&dk, &encrypted_share_, &mut dt, 17);
+        JoyeLibert::precom_table_with_str(&dk, &encrypted_share_, &mut dt, 13);
 
         JoyeLibertKeyPair {
             ek,
@@ -524,6 +528,7 @@ impl EphKeyGenFirstMsg {
 
 impl EphKeyGenSecondMsg {
     pub fn verify_commitments_and_dlog_proof(
+        ephemeral_local_share: &EphEcKeyPair,
         party_two_first_message: &Party2EphKeyGenFirstMessage,
         party_two_second_message: &Party2EphKeyGenSecondMessage,
     ) -> Result<EphKeyGenSecondMsg, ProofError> {
@@ -567,7 +572,14 @@ impl EphKeyGenSecondMsg {
             h2: party_two_second_message.comm_witness.c.clone(),
         };
         party_two_d_log_proof.verify(&delta)?;
-        Ok(EphKeyGenSecondMsg {})
+
+        let r = party_two_second_message.comm_witness.public_share.clone() * &ephemeral_local_share.secret_share;
+        let rx = r.x_coord().unwrap().modulus(&Scalar::<Secp256k1>::group_order());
+
+
+        Ok(EphKeyGenSecondMsg {
+            r: rx,
+        })
     }
 }
 
@@ -581,7 +593,7 @@ impl PartialSig {
         println!(">>>>>>p1 sig start: {:?}", sigcom_start);
         
         let start_time1 = Instant::now();
-        let s_tag = JoyeLibert::decrypt2(
+        let s_tag = JoyeLibert::decrypt_with_str(
             &party_one_private.joyelivert_priv,
             &RawCiphertext::from(partial_sig_c3),
             &party_one_private.joyelivert_dt,
@@ -643,7 +655,7 @@ impl Signature {
         // )
         // .0;
 
-        let s_tag = JoyeLibert::decrypt2(
+        let s_tag = JoyeLibert::decrypt_with_str(
             &party_one_private.joyelivert_priv,
             &RawCiphertext::from(partial_sig_c3),
             &party_one_private.joyelivert_dt,
@@ -696,6 +708,7 @@ impl Signature {
     }
 
     pub fn optimized_online(
+        party_one_second_message: &EphKeyGenSecondMsg,
         party_one_private: &Party1Private,
         s21: &BigInt,
         s22: &BigInt,
@@ -703,8 +716,8 @@ impl Signature {
         ephemeral_other_public_share: &Point<Secp256k1>,
     ) -> Signature {
         //compute r = k2* R1
-        let sigcom_start = Instant::now();
-        println!(">>>>>>p1 sig start: {:?}", sigcom_start);
+        // let sigcom_start = Instant::now();
+        // println!(">>>>>>p1 sig start: {:?}", sigcom_start);
         
         let q = Scalar::<Secp256k1>::group_order();
 
@@ -714,13 +727,8 @@ impl Signature {
         let s2: BigInt = s21.clone() + s22.clone(); //BigInt::mod_add(&s21, &s22, &q);
         let s = BigInt::mod_mul(&k1_inv, &s2, &q);
 
-        let r = ephemeral_other_public_share * &ephemeral_local_share.secret_share;
-
-        let rx = r
-            .x_coord()
-            .unwrap()
-            .modulus(&q);
-
+        // 여기도 오프라인으로 들어가야함
+        let rx = party_one_second_message.r.clone();
 
         // // let mut f = OpenOptions::new().append(true).open("lin17_JL").expect("cannot open file");
 
@@ -758,7 +766,7 @@ impl Signature {
         // let s_tag_fe = Scalar::<Secp256k1>::from(s_tag.as_ref());
         // let s_tag_tag = s_tag_fe * k1_inv;
         // let s_tag_tag_bn = s_tag_tag.to_bigint();
-
+        
         let s_final = cmp::min(
             s.clone(),
             Scalar::<Secp256k1>::group_order().clone() - s.clone(),
@@ -770,9 +778,9 @@ impl Signature {
 
 
         let s = Signature { s: s_final, r: rx };
-        let sigcom_end = Instant::now();
-        println!(">>>>>>p1 sig end: {:?}", sigcom_end);
-        println!(">>>>>>p1 sig: {:?}", s);
+        // let sigcom_end = Instant::now();
+        // println!(">>>>>>p1 sig end: {:?}", sigcom_end);
+        // println!(">>>>>>p1 sig: {:?}", s);
         
         s
         
@@ -835,34 +843,41 @@ pub fn verify(
 ) -> Result<(), Error> {
     let s_fe = Scalar::<Secp256k1>::from(&signature.s);
     let rx_fe = Scalar::<Secp256k1>::from(&signature.r);
-
     let s_inv_fe = s_fe.invert().unwrap();
-    let e_fe: Scalar<Secp256k1> =
-        Scalar::<Secp256k1>::from(&message.mod_floor(Scalar::<Secp256k1>::group_order()));
-    let u1 = Point::generator() * e_fe * &s_inv_fe;
-    let u2 = pubkey * rx_fe * &s_inv_fe;
+
+    let mut hasher = Sha256::new();
+    hasher.update(message.to_bytes());
+    let result = hasher.finalize();
+    let hash_message = BigInt::from_bytes(&result);
+    let h_scalar = Scalar::<Secp256k1>::from(&hash_message);
+
+    let e_fe= Scalar::<Secp256k1>::from(h_scalar);
+    let u1_plus_u2 = (e_fe * &s_inv_fe) * Point::generator() + (rx_fe * &s_inv_fe) * pubkey;
+
+    let rx = u1_plus_u2.x_coord().unwrap().modulus(&Secp256k1Scalar::group_order());
 
     // second condition is against malleability
-    let rx_bytes = &BigInt::to_bytes(&signature.r)[..];
-    let u1_plus_u2_bytes = &BigInt::to_bytes(&(u1 + u2).x_coord().unwrap())[..];
-    let g = Scalar::<Secp256k1>::group_order().clone();
+    // let rx_bytes = &BigInt::to_bytes(&signature.r)[..];
+    // let u1_plus_u2_bytes = &BigInt::to_bytes(&(u1 + u2).x_coord().unwrap())[..];
+    // let g = Scalar::<Secp256k1>::group_order().clone();
 
-    let sig_s_inv = BigInt::mod_inv(&signature.s,Scalar::<Secp256k1>::group_order()).unwrap();
+    // let sig_s_inv = BigInt::mod_inv(&signature.s,Scalar::<Secp256k1>::group_order()).unwrap();
 
-    println!(" rx_bytes.ct_eq(u1_plus_u2_bytes).unwrap_u8() == 1 {:?}", rx_bytes.ct_eq(u1_plus_u2_bytes).unwrap_u8() == 1);
-    println!("signature.s < Scalar::<Secp256k1>::group_order() - signature.s.clone()  {:?}", signature.s < g.clone() - signature.s.clone());
-    println!("sig_s_inv.clone() < Scalar::<Secp256k1>::group_order() - sig_s_inv  {:?}", sig_s_inv.clone() < g.clone() - sig_s_inv.clone());
+    // println!(" rx_bytes.ct_eq(u1_plus_u2_bytes).unwrap_u8() == 1 {:?}", rx_bytes.ct_eq(u1_plus_u2_bytes).unwrap_u8() == 1);
+    // println!("signature.s < Scalar::<Secp256k1>::group_order() - signature.s.clone()  {:?}", signature.s < g.clone() - signature.s.clone());
+    // println!("sig_s_inv.clone() < Scalar::<Secp256k1>::group_order() - sig_s_inv  {:?}", sig_s_inv.clone() < g.clone() - sig_s_inv.clone());
     
-    println!("signature.s                     {:?}", signature.s.clone());
-    println!("g.clone() - signature.s.clone() {:?}", g.clone() - signature.s.clone());
+    // println!("signature.s                     {:?}", signature.s.clone());
+    // println!("g.clone() - signature.s.clone() {:?}", g.clone() - signature.s.clone());
 
     
-    println!("sig_s_inv                     {:?}", sig_s_inv.clone());
-    println!("g.clone() - sig_s_inv.clone() {:?}", g.clone() - sig_s_inv.clone());
+    // println!("sig_s_inv                     {:?}", sig_s_inv.clone());
+    // println!("g.clone() - sig_s_inv.clone() {:?}", g.clone() - sig_s_inv.clone());
 
 
-    if rx_bytes.ct_eq(u1_plus_u2_bytes).unwrap_u8() == 1
-        && (signature.s < Scalar::<Secp256k1>::group_order() - signature.s.clone()) 
+    if rx == signature.r 
+    // if rx_bytes.ct_eq(u1_plus_u2_bytes).unwrap_u8() == 1
+    //     && (signature.s < Scalar::<Secp256k1>::group_order() - signature.s.clone()) 
         // ||  ( signature.s.clone()  < Scalar::<Secp256k1>::group_order() - sig_s_inv)) // ERROR
     {
         Ok(())
