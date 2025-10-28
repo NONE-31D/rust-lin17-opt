@@ -1,23 +1,15 @@
 # Multi-party ECDSA
 
-[![Build Status](https://travis-ci.com/ZenGo-X/multi-party-ecdsa.svg?branch=master)](https://travis-ci.com/zengo-x/multi-party-ecdsa)
-[![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-
-## IMPORTANT NOTE
-This repository is no longer maintained. Most specifically, Zengo will not provide any security updates or hotfixes (should an issue arise).
-This library was originally created to enable users to experiment with MPC and TSS functionality using different protocols, including such that are not used in production by Zengo wallet.
-Zengo wallet’s production MPC code can be found in [https://github.com/ZenGo-X/gotham-city/master](https://github.com/ZenGo-X/gotham-city/tree/master/)
 
 ## Introduction
-This project is a Rust implementation of {t,n}-threshold ECDSA (elliptic curve digital signature algorithm).
+This project is a Rust implementation of {t,n}-threshold ECDSA (elliptic curve digital signature algorithm). We forked from [ZenGo-X](https://github.com/ZenGo-X/multi-party-ecdsa)'s repo, optimizing lindell's 2-party ECDSA. 
 
-Threshold ECDSA includes two protocols:
+More precisely, we have included alternative version of lindell's which is listed below:
+1. Origin version(Lindell 17)
+2. Origin version w/ Joye-Libert Encryption
+3. Optimized version w/ Paillier Encryption
+4. Optimized version w/ Joye-Libert Encryption
 
--   Key Generation for creating secret shares.
--   Signing for using the secret shares to generate a signature.
-
-ECDSA is used extensively for crypto-currencies such as Bitcoin, Ethereum (secp256k1 curve), NEO (NIST P-256 curve) and much more.
-This library can be used to create MultiSig and ThresholdSig crypto wallet. For a full background on threshold signatures please read our Binance academy article [Threshold Signatures Explained](https://academy.binance.com/en/articles/threshold-signatures-explained).
 
 ## Library Introduction
 The library was built with four core design principles in mind:

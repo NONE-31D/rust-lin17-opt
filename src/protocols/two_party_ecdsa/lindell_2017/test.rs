@@ -98,7 +98,6 @@ fn test_full_key_gen() {
 
 #[test]
 fn test_two_party_sign_paillier() {
-    for _ in 0..1{
 
     // timer
     let mut f = OpenOptions::new().append(true).open("result/lin17_paillier").expect("cannot open file");
@@ -142,6 +141,7 @@ fn test_two_party_sign_paillier() {
     // f.write_all(format!("paillier enc runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
 
+    for _ in 0..100{
     // creating the ephemeral private shares:
     let start_time = Instant::now();
     let offline_start = Instant::now();
@@ -168,6 +168,7 @@ fn test_two_party_sign_paillier() {
             &eph_party_two_second_message,
         )
         .expect("failed to verify commitments and DLog proof");
+
     let offline_end = Instant::now();
     let elapsed_time = offline_end.duration_since(offline_start);
     let elapsed_time_offline = elapsed_time.clone();
@@ -175,12 +176,13 @@ fn test_two_party_sign_paillier() {
     f2.write_all(format!("{:?},", elapsed_time_offline.as_micros()).as_bytes()).expect("write failed");
     
     
+    let message = BigInt::sample_range(&BigInt::zero(), &BigInt::from(2^768));//RandState::urandom(&mut state, ); //BigInt::from(1234);
     
-    let online_start = Instant::now();
+    let party1_private = party_one::Party1Private::set_private_key(&ec_key_pair_party1, &keypair);
     let party2_private = party_two::Party2Private::set_private_key(&ec_key_pair_party2);
     
+    let online_start = Instant::now();
     // 3.2.4-(b)~(c)
-    let message = BigInt::sample_range(&BigInt::zero(), &BigInt::from(2^768));//RandState::urandom(&mut state, ); //BigInt::from(1234);
     let partial_sig = party_two::PartialSig::compute(
         &keypair.ek,
         &keypair.encrypted_share,
@@ -189,10 +191,7 @@ fn test_two_party_sign_paillier() {
         &eph_party_one_first_message.public_share,
         &message,
     );
-
-    println!("c3 {:?}", partial_sig.c3.bit_length());
-
-    let party1_private = party_one::Party1Private::set_private_key(&ec_key_pair_party1, &keypair);
+    let online_end1 = Instant::now();
 
     // 3.2.5
     let signature = party_one::Signature::compute(
@@ -201,32 +200,45 @@ fn test_two_party_sign_paillier() {
         &eph_ec_key_pair_party1,
         &eph_party_two_second_message.comm_witness.public_share,
     );
+    let online_end2 = Instant::now();
 
     let pubkey =
         party_one::compute_pubkey(&party1_private, &party_two_private_share_gen.public_share);
     party_one::verify(&signature, &pubkey, &message).expect("Invalid signature");
+    let online_end3 = Instant::now();
     let online_end = Instant::now();
-    let elapsed_time = online_end.duration_since(online_start);
-    let elapsed_time_online = elapsed_time.clone();
-    f.write_all(format!("paillier online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
-    f2.write_all(format!("{:?},", elapsed_time_online.as_micros()).as_bytes()).expect("write failed");
+    
 
     // timer
+    let elapsed_time = online_end1.duration_since(online_start);
+    f.write_all(format!("[opt] paillier online - p2 compute runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+    f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+    let elapsed_time = online_end2.duration_since(online_end1);
+    f.write_all(format!("[opt] paillier online - p1 compute runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+    f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+    let elapsed_time = online_end3.duration_since(online_end2);
+    f.write_all(format!("[opt] paillier online - p1 verify runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+    f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+    let elapsed_time = online_end.duration_since(online_start);
+    f.write_all(format!("[opt] paillier online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+    f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
     let end_time = Instant::now();
     let elapsed_time = end_time.duration_since(start_time);
-    let elapsed_time_total = elapsed_time.clone();
     f.write_all(format!("total runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
-    f2.write_all(format!("{:?}\n", elapsed_time_total.as_micros()).as_bytes()).expect("write failed");
+    f2.write_all(format!("{:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
     }
 }
 
 #[test]
-fn test_two_party_sign_paillier_with_opt() {
-    for _ in 0..1{
+fn test_two_party_sign_with_opt_paillier() {
 
     // timer
-    let mut f = OpenOptions::new().append(true).open("result/lin17_paillier").expect("cannot open file");
-    let mut f2 = OpenOptions::new().append(true).open("result/lin17_paillier.csv").expect("cannot open file");
+    let mut f = OpenOptions::new().append(true).open("result/lin17_paillier_opt").expect("cannot open file");
+    let mut f2 = OpenOptions::new().append(true).open("result/lin17_paillier_opt.csv").expect("cannot open file");
     // let mut f3 = OpenOptions::new().append(true).open("result/size_lin17_paillier.csv").expect("cannot open file");
     // f.write_all(format!("{:?}\n", Instant::now()).as_bytes()).expect("write failed");
     // f.write_all(format!("paillier offline runtime,").as_bytes()).expect("write failed");
@@ -268,6 +280,7 @@ fn test_two_party_sign_paillier_with_opt() {
     // f.write_all(format!("paillier enc runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
 
+    for _ in 0..100{
     // creating the ephemeral private shares:
     let start_time = Instant::now();
     let offline_start = Instant::now();
@@ -309,31 +322,31 @@ fn test_two_party_sign_paillier_with_opt() {
             &eph_party_two_second_message,
         )
         .expect("failed to verify commitments and DLog proof");
-    let offline_end = Instant::now();
-    let elapsed_time = offline_end.duration_since(offline_start);
-    let elapsed_time_offline = elapsed_time.clone();
-    f.write_all(format!("\npaillier offline runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
-    f2.write_all(format!("{:?},", elapsed_time_offline.as_micros()).as_bytes()).expect("write failed");
-    
     
     let pubkey =
         party_one::compute_pubkey(&party1_private, &party_two_private_share_gen.public_share);
+    
+    let offline_end = Instant::now();
+    let elapsed_time = offline_end.duration_since(offline_start);
+    let elapsed_time_offline = elapsed_time.clone();
+    
+    f.write_all(format!("\npaillier offline runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+    f2.write_all(format!("{:?},", elapsed_time_offline.as_micros()).as_bytes()).expect("write failed");
+    
     
     // 3.2.4-(b)~(c)
     let message = Scalar::<Secp256k1>::random().to_bigint(); 
     
     let online_start = Instant::now();
+
     let s22 = party_two::PartialSig::optimized_online(
         &eph_ec_key_pair_party2,
         &partial_sig_p2,
         &message,
     );
 
-
-    // println!("c3 {:?}", partial_sig.c3.bit_length());
-
-    // let party1_private = party_one::Party1Private::set_private_key(&ec_key_pair_party1, &keypair);
-
+    let online_end1 = Instant::now();
+    
     // 3.2.5
     let signature = party_one::Signature::optimized_online(
         &eph_party_one_second_message,
@@ -343,20 +356,34 @@ fn test_two_party_sign_paillier_with_opt() {
         &eph_ec_key_pair_party1,
         &eph_party_two_second_message.comm_witness.public_share,
     );
-
+    let online_end2 = Instant::now();
     
     party_one::verify(&signature, &pubkey, &message).expect("Invalid signature");
+    let online_end3 = Instant::now();
+
     let online_end = Instant::now();
-    let elapsed_time = online_end.duration_since(online_start);
-    let elapsed_time_online = elapsed_time.clone();
-    f.write_all(format!("paillier online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
-    f2.write_all(format!("{:?},", elapsed_time_online.as_micros()).as_bytes()).expect("write failed");
 
     // timer
+    let elapsed_time = online_end1.duration_since(online_start);
+    f.write_all(format!("[opt] paillier online - p2 opt online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+    f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+    let elapsed_time = online_end2.duration_since(online_end1);
+    f.write_all(format!("[opt] paillier online - p1 opt online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+    f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+    let elapsed_time = online_end3.duration_since(online_end2);
+    f.write_all(format!("[opt] paillier online - p1 verify runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+    f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+    let elapsed_time = online_end.duration_since(online_start);
+    f.write_all(format!("[opt] paillier online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+    f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
     let end_time = Instant::now();
     let elapsed_time = end_time.duration_since(start_time);
     let elapsed_time_total = elapsed_time.clone();
-    f.write_all(format!("total runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+    f.write_all(format!("[opt] total runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
     f2.write_all(format!("{:?}\n", elapsed_time_total.as_micros()).as_bytes()).expect("write failed");
     }
 }
@@ -511,7 +538,7 @@ fn test_jl_repeat() {
 
     // timer
     let mut f = OpenOptions::new().append(true).open("result/lin17_JL").expect("cannot open file");
-    let mut f2 = OpenOptions::new().append(true).open("result/lin17_JL_0325.csv").expect("cannot open file");
+    let mut f2 = OpenOptions::new().append(true).open("result/lin17_JL.csv").expect("cannot open file");
     // f.write_all(format!("{:?}\n", Instant::now()).as_bytes()).expect("write failed");
 
 
@@ -536,7 +563,7 @@ fn test_jl_repeat() {
     let keypair = JoyeLibertKeyPair::generate_keypair_and_encrypted_share(&ec_key_pair_party1);
 
 
-    for _ in 0..1000 {
+    for _ in 0..100 {
         // f2.write_all(format!("s: {:?}", keypair..dt.s))
         println!("com1 {:?}", _party_one_private_share_gen.pk_commitment.bit_length());
         // println!("pf k_1 {:?}", mem::size_of_val(&_comm_witness.d_log_proof));
@@ -593,10 +620,9 @@ fn test_jl_repeat() {
         f2.write_all(format!("{:?},", elapsed_time_offline.as_micros()).as_bytes()).expect("write failed");
 
 
-        let online_start = Instant::now();    
-        let online_start1 = Instant::now();
-
         let message = BigInt::sample_range(&BigInt::zero(), &BigInt::from(2^768));//RandState::urandom(&mut state, ); //BigInt::from(1234);
+
+        let online_start = Instant::now();    
 
         let partial_sig = party_two_jl::PartialSig::compute(
             &keypair.ek,
@@ -606,50 +632,48 @@ fn test_jl_repeat() {
             &eph_party_one_first_message.public_share,
             &message,
         );
-
-        println!("P2's partial sig {:?}", partial_sig.c3.bit_length());
-
+        // println!("P2's partial sig {:?}", partial_sig.c3.bit_length());
 
         let online_end1 = Instant::now();
-        let elapsed_time = online_end1.duration_since(online_start1);
-        f.write_all(format!("JL online-p2 runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
-        // // 이걸 온라인으로 잡아야하나요??
-        // let mut party1_private = party_one_jl::Party1Private::set_private_key(&ec_key_pair_party1, &keypair);
-
-        let online_start1 = Instant::now();
-        println!(">>>>>>p1 sig before: {:?}", online_start1);
+        // println!(">>>>>>p1 sig before: {:?}", online_start1);
         let signature = party_one_jl::Signature::compute(
             &party1_private,
             &partial_sig.c3,
             &eph_ec_key_pair_party1,
             &eph_party_two_second_message.comm_witness.public_share,
         );
-        let online_end1 = Instant::now();
-        println!(">>>>>>p1 sig after: {:?}", online_end1);
-        let elapsed_time = online_end1.duration_since(online_start1);
-        f.write_all(format!("JL online-p1 sig compute runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        let online_end2 = Instant::now();
+        // println!(">>>>>>p1 sig after: {:?}", online_end1);
 
 
-        let online_start1 = Instant::now();
         let pubkey =
-        party_one_jl::compute_pubkey(&party1_private, &party_two_private_share_gen.public_share);
+            party_one_jl::compute_pubkey(&party1_private, &party_two_private_share_gen.public_share);
         party_one_jl::verify(&signature, &pubkey, &message).expect("Invalid signature");
-        let online_end1 = Instant::now();
-        let elapsed_time = online_end1.duration_since(online_start1);
-        f.write_all(format!("JL online-p1 sig ver runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        let online_end3 = Instant::now();
+        
+        
+        // timer
+        let elapsed_time = online_end1.duration_since(online_start);
+        f.write_all(format!("[JL] paillier online - p2 online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
-        let online_end = Instant::now();
-        let elapsed_time = online_end.duration_since(online_start);
-        let elapsed_time_online = elapsed_time.clone();
-        f.write_all(format!("JL online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
-        f2.write_all(format!("{:?},", elapsed_time_online.as_micros()).as_bytes()).expect("write failed");
+        let elapsed_time = online_end2.duration_since(online_end1);
+        f.write_all(format!("[JL] paillier online - p1 online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
+        let elapsed_time = online_end3.duration_since(online_end2);
+        f.write_all(format!("[JL] online - p1 verify runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+        let elapsed_time = online_end3.duration_since(online_start);
+        f.write_all(format!("[JL] online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
         let end_time = Instant::now();
         let elapsed_time = end_time.duration_since(start_time);
         let elapsed_time_total = elapsed_time.clone();
-        f.write_all(format!("total runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f.write_all(format!("[JL] total runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
         f2.write_all(format!("{:?}\n", elapsed_time_total.as_micros()).as_bytes()).expect("write failed");
     }
     
@@ -657,7 +681,7 @@ fn test_jl_repeat() {
 
 
 #[test]
-fn test_two_party_sign_with_opt() {
+fn test_two_party_sign_with_opt_jl() {
 
     // timer
     let mut f = OpenOptions::new().append(true).open("result/lin17_JL").expect("cannot open file");
@@ -844,8 +868,8 @@ fn test_two_party_sign_with_opt() {
 fn test_opt_repeat() {
 
     // timer
-    let mut f = OpenOptions::new().append(true).open("result/lin17_JL").expect("cannot open file");
-    let mut f2 = OpenOptions::new().append(true).open("result/lin17_JL_opt_0325.csv").expect("cannot open file");
+    let mut f = OpenOptions::new().append(true).open("result/lin17_opt").expect("cannot open file");
+    let mut f2 = OpenOptions::new().append(true).open("result/lin17_opt.csv").expect("cannot open file");
     // f.write_all(format!("{:?}\n", Instant::now()).as_bytes()).expect("write failed");
 
 
@@ -873,7 +897,7 @@ fn test_opt_repeat() {
     // println!("pf k1 {:?}", mem::size_of_val(&_comm_witness.d_log_proof));
 
 
-    for _ in 0..1 {
+    for _ in 0..100 {
         // ** 3.1.2 P2's first msg
         // output: x2, q2, commitments, pfs of Q2 = x2*g
         let (party_two_private_share_gen, ec_key_pair_party2) = party_two_jl::KeyGenFirstMsg::create();
@@ -889,8 +913,6 @@ fn test_opt_repeat() {
         f.write_all(format!("\njl keygen enc + dt precom runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
 
-        
-        
         let start_time = Instant::now();
         let offline_start = Instant::now();
         // creating the ephemeral private shares:
@@ -940,7 +962,7 @@ fn test_opt_repeat() {
         let elapsed_time = offline_end.duration_since(offline_start);
         let elapsed_time_offline = elapsed_time.clone();
         f.write_all(format!("JL offline runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
-        f2.write_all(format!("\n{:?},", elapsed_time_offline.as_micros()).as_bytes()).expect("write failed");
+        f2.write_all(format!("{:?},", elapsed_time_offline.as_micros()).as_bytes()).expect("write failed");
 
         let pubkey =
         party_one_jl::compute_pubkey(&party1_private, &party_two_private_share_gen.public_share);
@@ -952,7 +974,6 @@ fn test_opt_repeat() {
         // f2.write_all(format!("\n{:?},", message).as_bytes()).expect("write failed");
         
         let online_start = Instant::now();    
-        let online_start1 = Instant::now();
         // // prev: enc 타임이 online 으로 올라감 
         // let partial_sig = party_two_jl::PartialSig::compute(
         //     &keypair.ek,
@@ -971,22 +992,9 @@ fn test_opt_repeat() {
         );
         let online_end1 = Instant::now();
 
-        println!("s22 {:?}", s22.bit_length());
+        // println!("s22 {:?}", s22.bit_length());
+        // println!(">>>>>>p2 opt-on after: {:?}", elapsed_time.as_micros());
 
-
-        let elapsed_time = online_end1.duration_since(online_start1);
-        f.write_all(format!("JL online-p2 runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
-        println!(">>>>>>p2 opt-on after: {:?}", elapsed_time.as_micros());
-
-
-        let online_start1 = Instant::now();
-        // println!(">>>>>>p1 sig before: {:?}", online_start1);
-        // let signature = party_one_jl::Signature::compute(
-        //     &party1_private,
-        //     &partial_sig.c3,
-        //     &eph_ec_key_pair_party1,
-        //     &eph_party_two_second_message.comm_witness.public_share,
-        // );
         let signature = party_one_jl::Signature::optimized_online(
             &eph_party_one_second_message,
             &party1_private,
@@ -995,33 +1003,34 @@ fn test_opt_repeat() {
             &eph_ec_key_pair_party1,
             &eph_party_two_second_message.comm_witness.public_share,
         );
-        let online_end1 = Instant::now();
-        println!(">>>>>>p1 sig after: {:?}", online_end1);
-        let elapsed_time = online_end1.duration_since(online_start1);
-        f.write_all(format!("JL online-p1 sig compute runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        let online_end2 = Instant::now();
+        // println!(">>>>>>p1 sig after: {:?}", online_end1);
 
-        // f2.write_all(format!("{:?},", signature).as_bytes()).expect("write failed");
-
-
-        let online_start1 = Instant::now();
-        
         party_one_jl::verify(&signature, &pubkey, &message).expect(format!("Invalid signature\nmsg: {:?}\n", message).as_str());
-        let online_end1 = Instant::now();
-        let elapsed_time = online_end1.duration_since(online_start1);
-        f.write_all(format!("JL online-p1 sig ver runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        let online_end3 = Instant::now();
 
-        let online_end = Instant::now();
-        let elapsed_time = online_end.duration_since(online_start);
-        let elapsed_time_online = elapsed_time.clone();
-        f.write_all(format!("JL online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
-        f2.write_all(format!("{:?},", elapsed_time_online.as_micros()).as_bytes()).expect("write failed");
+        // timer
+        let elapsed_time = online_end1.duration_since(online_start);
+        f.write_all(format!("[JL opt] paillier online - p2 opt online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
+        let elapsed_time = online_end2.duration_since(online_end1);
+        f.write_all(format!("[JL opt] paillier online - p1 opt online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+        let elapsed_time = online_end3.duration_since(online_end2);
+        f.write_all(format!("[JL opt] paillier online - p1 verify runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+
+        let elapsed_time = online_end3.duration_since(online_start);
+        f.write_all(format!("[JL opt] paillier online runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f2.write_all(format!("{:?},", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
         let end_time = Instant::now();
         let elapsed_time = end_time.duration_since(start_time);
         let elapsed_time_total = elapsed_time.clone();
-        f.write_all(format!("total runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
-        f2.write_all(format!("{:?}", elapsed_time_total.as_micros()).as_bytes()).expect("write failed");
+        f.write_all(format!("[opt] total runtime: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f2.write_all(format!("{:?}\n", elapsed_time_total.as_micros()).as_bytes()).expect("write failed");
     }
 
     

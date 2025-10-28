@@ -133,7 +133,7 @@ pub struct EphCommWitness {
     pub pk_commitment_blind_factor: BigInt,
     pub zk_pok_blind_factor: BigInt,
     pub public_share: Point<Secp256k1>,
-    pub d_log_proof: ECDDHProof<Secp256k1, Sha256>,
+    pub d_log_proof: DLogProof<Secp256k1, Sha256>,
     pub c: Point<Secp256k1>, //c = secret_share * base_point2
 }
 
@@ -335,16 +335,17 @@ impl EphKeyGenFirstMsg {
         let h = Point::<Secp256k1>::base_point2(); //g2
 
         let c = h * &secret_share; // g2^k2
-        let w = ECDDHWitness {
-            x: secret_share.clone(),
-        };
-        let delta = ECDDHStatement {
-            g1: base.to_point(),
-            h1: public_share.clone(),
-            g2: h.clone(),
-            h2: c.clone(),
-        };
-        let d_log_proof = ECDDHProof::prove(&w, &delta);
+        let d_log_proof = DLogProof::<Secp256k1, Sha256>::prove(&secret_share.clone());
+        // let w = ECDDHWitness {
+        //     x: secret_share.clone(),
+        // };
+        // let delta = ECDDHStatement {
+        //     g1: base.to_point(),
+        //     h1: public_share.clone(),
+        //     g2: h.clone(),
+        //     h2: c.clone(),
+        // };
+        // let d_log_proof = ECDDHProof::prove(&w, &delta);
 
         // we use hash based commitment
         // H(R2)
@@ -359,7 +360,7 @@ impl EphKeyGenFirstMsg {
         let zk_pok_commitment =
             HashCommitment::<Sha256>::create_commitment_with_user_defined_randomness(
                 &Sha256::new()
-                    .chain_points([&d_log_proof.a1, &d_log_proof.a2])
+                    .chain_points([&d_log_proof.pk, &d_log_proof.pk_t_rand_commitment])
                     .result_bigint(),
                 &zk_pok_blind_factor,
             );
@@ -383,6 +384,66 @@ impl EphKeyGenFirstMsg {
             ec_key_pair,
         )
     }
+
+    // pub fn create_commitments_w_dlog() -> (EphKeyGenFirstMsg, EphCommWitness, EphEcKeyPair) {
+    //     let base = Point::generator();
+
+    //     let secret_share = Scalar::<Secp256k1>::random(); // k2
+
+    //     let public_share = base * &secret_share; // R2
+
+    //     let h = Point::<Secp256k1>::base_point2(); //g2
+
+    //     let c = h * &secret_share; // g2^k2
+    //     let d_log_proof = DLogProof::<Secp256k1, Sha256>::prove(&secret_share.clone());
+    //     // let w = ECDDHWitness {
+    //     //     x: secret_share.clone(),
+    //     // };
+    //     // let delta = ECDDHStatement {
+    //     //     g1: base.to_point(),
+    //     //     h1: public_share.clone(),
+    //     //     g2: h.clone(),
+    //     //     h2: c.clone(),
+    //     // };
+    //     // let d_log_proof = ECDDHProof::prove(&w, &delta);
+
+    //     // we use hash based commitment
+    //     // H(R2)
+    //     let pk_commitment_blind_factor = BigInt::sample(SECURITY_BITS);
+    //     let pk_commitment =
+    //         HashCommitment::<Sha256>::create_commitment_with_user_defined_randomness(
+    //             &BigInt::from_bytes(public_share.to_bytes(true).as_ref()),
+    //             &pk_commitment_blind_factor,
+    //         );
+
+    //     let zk_pok_blind_factor = BigInt::sample(SECURITY_BITS);
+    //     let zk_pok_commitment =
+    //         HashCommitment::<Sha256>::create_commitment_with_user_defined_randomness(
+    //             &Sha256::new()
+    //                 .chain_points([&d_log_proof.pk, &d_log_proof.pk_t_rand_commitment])
+    //                 .result_bigint(),
+    //             &zk_pok_blind_factor,
+    //         );
+
+    //     let ec_key_pair = EphEcKeyPair {
+    //         public_share,
+    //         secret_share,
+    //     };
+    //     (
+    //         EphKeyGenFirstMsg {
+    //             pk_commitment,
+    //             zk_pok_commitment,
+    //         },
+    //         EphCommWitness {
+    //             pk_commitment_blind_factor,
+    //             zk_pok_blind_factor,
+    //             public_share: ec_key_pair.public_share.clone(),
+    //             d_log_proof,
+    //             c,
+    //         },
+    //         ec_key_pair,
+    //     )
+    // }
 }
 
 impl EphKeyGenSecondMsg {
@@ -412,14 +473,19 @@ impl PartialSig {
     ) -> PartialSig {
         let mut f = OpenOptions::new().append(true).open("result/exp_data").expect("cannot open file");
 
+        let mut hasher = Sha256::new();
+        hasher.update(message.to_bytes());
+        let result = hasher.finalize();
+        let hash_message = BigInt::from_bytes(&result);
+
         let q = Scalar::<Secp256k1>::group_order();
         //compute r = k2* R1
         let r = ephemeral_other_public_share * &ephemeral_local_share.secret_share;
 
         let rx = r.x_coord().unwrap().mod_floor(q);
-        let rho = BigInt::sample_below(&q.pow(2));
+        let rho = BigInt::sample_below(&(q * q));
         let k2_inv = BigInt::mod_inv(&ephemeral_local_share.secret_share.to_bigint(), q).unwrap();
-        let partial_sig = rho * q + BigInt::mod_mul(&k2_inv, message, q);
+        let partial_sig = rho * q + BigInt::mod_mul(&k2_inv, &hash_message, q);
 
         // 3.2.4-(c) paillier enc 
         let start_time = Instant::now();
@@ -473,7 +539,7 @@ impl PartialSig {
         let r = ephemeral_other_public_share * &ephemeral_local_share.secret_share;
         let rx = r.x_coord().unwrap().mod_floor(q);
 
-        let rho = BigInt::sample_below(&q.pow(2));
+        let rho = BigInt::sample_below(&(q * q));
         let delta = BigInt::sample_below(&q).pow(2);
 
         
@@ -501,7 +567,7 @@ impl PartialSig {
         );
         let end_time = Instant::now();
         let elapsed_time = end_time.duration_since(start_time);
-        f.write_all(format!("JoyeLibert mul time: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f.write_all(format!("paillier mul time: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
 
         //c3:
@@ -509,7 +575,7 @@ impl PartialSig {
         let c3 = Paillier::add(ek, c2, c1).0.into_owned();
         let end_time = Instant::now();
         let elapsed_time = end_time.duration_since(start_time);
-        f.write_all(format!("JoyeLibert add time: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
+        f.write_all(format!("end_time add time: {:?}\n", elapsed_time.as_micros()).as_bytes()).expect("write failed");
 
         OptimizedPartialSig {
             c3,

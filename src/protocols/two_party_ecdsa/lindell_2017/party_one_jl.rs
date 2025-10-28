@@ -356,6 +356,7 @@ impl Party1Private {
         .into_owned();
 
         let mut dt = DecryptionTable::default();
+
         JoyeLibert::precom_table(&dk_new, &c_key, &mut dt);
     
     //    let correct_key_proof_new = NiCorrectKeyProof::proof(&dk_new, None);
@@ -422,7 +423,7 @@ impl JoyeLibertKeyPair {
         let mut dt = DecryptionTable::default();
         // info!("dt size {:?}", );
         // JoyeLibert::precom_table_with_size(&dk, &encrypted_share_, &mut dt, 17);
-        JoyeLibert::precom_table_with_str(&dk, &encrypted_share_, &mut dt, 13);
+        JoyeLibert::precom_table_with_str(&dk, &encrypted_share_, &mut dt, 17);
 
         JoyeLibertKeyPair {
             ek,

@@ -412,6 +412,11 @@ impl PartialSig {
     ) -> PartialSig {
         let mut f = OpenOptions::new().append(true).open("result/exp_data").expect("cannot open file");
 
+        let mut hasher = Sha256::new();
+        hasher.update(message.to_bytes());
+        let result = hasher.finalize();
+        let hash_message = BigInt::from_bytes(&result);
+
         let q = Scalar::<Secp256k1>::group_order();
         //compute r = k2* R1
         let r = ephemeral_other_public_share * &ephemeral_local_share.secret_share;
@@ -419,7 +424,7 @@ impl PartialSig {
         let rx = r.x_coord().unwrap().mod_floor(q);
         let rho = BigInt::sample_below(&q.pow(2));
         let k2_inv = BigInt::mod_inv(&ephemeral_local_share.secret_share.to_bigint(), q).unwrap();
-        let partial_sig = rho * q + BigInt::mod_mul(&k2_inv, message, q);
+        let partial_sig = rho * q + BigInt::mod_mul(&k2_inv, &hash_message, q);
 
         let start_time = Instant::now();
         let c1 = JoyeLibert::encrypt(ek, RawPlaintext::from(partial_sig));
